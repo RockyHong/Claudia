@@ -12,10 +12,12 @@ Two distributions, one codebase. Pick the one you need.
 **What you get:** Terminal command that starts a local server + opens browser.
 
 ```bash
-npm install
+npm ci               # install from the committed lock — never rewrites it
 npm run build        # build the web UI
 npx @rockyhong/claudia          # start
 ```
+
+Use `npm install` only to change dependencies, and follow the [lockfile contract](techstack.md#lockfile-contract-vite-8--rolldown): some npm versions prune the `@emnapi/*` nodes the lock must keep.
 
 That's it. No build step beyond the web UI.
 
@@ -39,7 +41,7 @@ That's it. No build step beyond the web UI.
 ### Build
 
 ```bash
-npm install
+npm ci
 npm run build:tauri
 ```
 
