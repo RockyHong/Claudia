@@ -1,6 +1,6 @@
 # Tech Stack
 
-> Living doc — **state dimension only** (what the stack *is* now). Skeleton sections (Runtime / Framework / Key Dependencies / Build & Distribution / Packages; Edit Discipline, fixed prose). Grown sections (Architecture Rules / Coding Patterns / Storage Locations) grow via doc-sync — every commit that touches a relevant area triggers a sync proposal, admitted per § Doc Sync. Rejected stack directions are history, not state → [`docs/decisions.md`](decisions.md), never a section here. See `CLAUDE.md` Doc Sync.
+> Living doc — **state dimension only** (what the stack *is* now). Skeleton sections (Runtime / Framework / Key Dependencies / Build & Distribution — **seed-once**: seeded at scaffold from detected facts, hand-edited from then on; a `harness-bootstrap` re-run checks their shape only and never rewrites the facts. Edit Discipline, fixed prose. Staged-Tree Verify, heading + note fixed, its command consumer-declared). Grown sections (Architecture Rules / Coding Patterns) start empty and grow via doc-sync — every commit that touches a relevant area triggers a sync proposal, admitted per § Doc Sync. Rejected stack directions are history, not state → [`docs/decisions.md`](decisions.md), never a section here. See [`.claude/rules/harness.md` Doc Sync](../.claude/rules/harness.md#doc-sync-non-negotiable).
 
 ## Runtime
 
@@ -60,6 +60,10 @@ Vite 8 is rolldown-based. rolldown ships native bindings as `optionalDependencie
 | `@rockyhong/claudia` | `.` (root) | CLI entry + published artifact | `npm run build` |
 | server | `packages/server` | Express + SSE + state machine | no build — shipped as source, or bundled via `npm run bundle:server` |
 | web | `packages/web` | Svelte 5 dashboard (`private`, never published) | `npm run build --workspace=packages/web` |
+
+## Staged-Tree Verify
+
+> Optional — one command `/super-bootstrap:commit` runs against a materialized copy of the tree about to commit, whenever that tree differs from the working tree (a hunk-grain commit, or a commit beside other uncommitted changes), so a commit that passes only on the working tree is caught before it lands. A deferred-mode commit skips it; `/super-bootstrap:merge`'s batch landing runs it once on the integrated tree, before base moves. Declare it as a single fenced `sh` block in this section — typically the build or compile check; it runs with the copy as cwd, and a non-zero exit stops the commit. No block → the step is skipped.
 
 ## Architecture Rules
 

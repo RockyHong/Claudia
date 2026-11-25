@@ -1,10 +1,5 @@
 # Claudia — Project Overview
 
-<!-- harness-meta: read by /super-bootstrap:resolve-plugins (tier-2 curation). Keep YAML shape; list values in [...].
-Default [github]; add any of: notion, linear, jira, slack, trello, clickup, other.
-external-tools: [github]
--->
-
 Local session monitor for Claude Code. Just hooks, state tracking, and a dashboard.
 
 ---

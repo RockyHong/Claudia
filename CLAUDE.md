@@ -12,10 +12,10 @@ Workflow doctrine — pipeline, dispatch, doc sync, git — loads from [`.claude
 - **`rules/config-overlay.md`** — fires on `.claude/settings.json`, `.claude/settings.local.json`, `.claude/hooks/**`, `.mcp.json`
   • Trust upstream canonical wiring; prove it fails before adding an overlay
   • Place ambient config at the layer every target runtime loads
-- **`rules/ssot-doc-link.md`** — fires on `docs/**/*.md`, `README.md`
+- **`rules/ssot-doc-link.md`** — fires on `docs/**/*.md`, `/README.md`, `plugins/*/README.md`
   • Link each concept to its SSOT home on the asserting line, as you write — not back-filled
   • One link per concept per doc; a home that contradicts the line is linked as a declared supersession
-- **`rules/dimension-discipline.md`** — fires on `docs/**/*.md`, `README.md`
+- **`rules/dimension-discipline.md`** — fires on `docs/**/*.md`, `/README.md`, `plugins/*/README.md`
   • Classify the doc's dimension — state (true now) vs history (dated chronicle) — before editing, and author to it
   • History declares `dimension: history` in frontmatter; a doc already mixing dimensions is a stop-and-surface tripwire
 
@@ -54,10 +54,11 @@ npm run format       # Auto-format with Biome
 - [`docs/overview.md`](docs/overview.md) — product context, data flow, module index.
 - [`docs/techstack.md`](docs/techstack.md) — stack, architecture rules, observed coding patterns.
 - [`docs/specs/`](docs/specs/index.md) — feature specs, one `.md` per feature; `index.md` holds the catalog table.
-- [`docs/work/`](docs/work/README.md) — open cards (`BUG-###` / `DEBT-###` / `GAP-###` append-only threads), captured via `/super-bootstrap:log`, deleted on resolve; `README.md` holds the thread contract + ID high-water line.
+- [`docs/work/`](docs/work/README.md) — open cards (`BUG-###` / `DEBT-###` / `GAP-###` append-only threads), captured via `/super-bootstrap:log`, deleted on resolve; `README.md` holds the thread contract + ID shape.
 - [`docs/decisions.md`](docs/decisions.md) — closed forks / rejected directions, all domains (history dimension). See its scope header for admission criteria; checked at triage.
 - [`docs/building.md`](docs/building.md) — build instructions (npx, Tauri).
 - [`docs/help/`](docs/help/troubleshooting.md) — user-facing help (troubleshooting, privacy).
+- [`docs/terminology.md`](docs/terminology.md) — the project term home: one canonical word per concept.
 - `.claude/rules/` — path-scoped rules, full-body fires on file match (see Rules section above)
 
 > `docs/specs/` = permanent source of truth; working design and plan live as blocks on the owning card's thread.
