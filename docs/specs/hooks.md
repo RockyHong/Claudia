@@ -10,7 +10,7 @@ Claude Code's hook system runs shell commands at lifecycle points. Claudia insta
 Claude Code → stdin JSON → curl POST /hook/:type → hook-transform.js → session-tracker
 ```
 
-**Critical detail**: data comes via **stdin JSON** (the `--data @-` flag pipes stdin to the POST body).
+**Critical detail**: data comes via **stdin JSON** and reaches the POST body through stdin, never through argv. Blocking hooks use `-d @-`; the background hooks (`Stop`, `SessionEnd`) read stdin first, then pipe it to a backgrounded `curl --data-binary @-`. An argv body breaks on Windows: Git Bash re-encodes argv to the ANSI codepage (e.g. cp950), so non-ASCII text arrives as invalid JSON and the event is dropped.
 
 `SessionStart` and `UserPromptSubmit` carry one extra header, `X-Hook-Pid` — the hook shell's own Windows pid, read from `/proc/$$/winpid`. The hook computes nothing else: the server walks that pid to find the session's terminal window and its nesting depth ([Sessions § Window linking](sessions.md#window-linking)), which keeps the resolution logic out of the user's `settings.json` — a file that only changes when hooks are reinstalled (see Installation Flow below).
 

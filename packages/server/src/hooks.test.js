@@ -96,6 +96,24 @@ describe("mergeHooks", () => {
 		expect(cmd).toContain("-d @-");
 	});
 
+	// The payload must never ride argv: on Windows, Git Bash hands argv to
+	// curl.exe re-encoded to the ANSI codepage (e.g. cp950), so UTF-8 CJK text
+	// arrives as Big5 bytes — some with a 0x5C trail byte that JSON reads as an
+	// escape — and the server's body-parser rejects the event.
+	it.each([
+		"Stop",
+		"SessionEnd",
+	])("feeds the %s background hook body via stdin, not argv", (event) => {
+		const cmd = mergeHooks({}).hooks[event][0].hooks[0].command;
+		expect(cmd).toContain(`/hook/${event}`);
+		expect(cmd).not.toContain('-d "$input"');
+		expect(cmd).toContain("printf '%s' \"$input\" | curl");
+		expect(cmd).toContain("--data-binary @-");
+		// Still non-blocking: stdin read eagerly, curl backgrounded, exit 0.
+		expect(cmd.startsWith("input=$(cat);")).toBe(true);
+		expect(cmd).toMatch(/&\) ; true$/);
+	});
+
 	it("preserves existing user hooks", () => {
 		const settings = {
 			hooks: {
@@ -340,6 +358,21 @@ describe("claudiaHooksAreStale", () => {
 			claudiaEntry(`curl -s http://${CLAUDIA_MARKER}/PreToolUse`),
 		];
 		expect(claudiaHooksAreStale(settings)).toBe(true);
+	});
+
+	it("is true when the file holds the argv-body background hook text", () => {
+		// The exact Stop / SessionEnd text shipped before the body moved to stdin.
+		const argvBody = (event) =>
+			`input=$(cat); (curl -sfS -X POST -H "Content-Type: application/json" -d "$input" http://127.0.0.1:48901/hook/${event} 2>/dev/null &) ; true`;
+		const settings = mergeHooks({});
+		settings.hooks.Stop = [claudiaEntry(argvBody("Stop"))];
+		settings.hooks.SessionEnd = [claudiaEntry(argvBody("SessionEnd"))];
+		expect(claudiaHooksAreStale(settings)).toBe(true);
+		const refreshed = resyncHooks(settings);
+		expect(claudiaHooksAreStale(refreshed)).toBe(false);
+		expect(refreshed.hooks.Stop[0].hooks[0].command).toContain(
+			"--data-binary @-",
+		);
 	});
 
 	it("is true when a Claudia entry survives for a retired hook type", () => {

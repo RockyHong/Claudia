@@ -15,8 +15,19 @@ function hookCommand(hookType, extraHeaders = "") {
 
 // Non-blocking variant: reads stdin eagerly, then POSTs in background.
 // Used for hooks where Claude Code shouldn't wait (Stop, SessionEnd).
+//
+// The body goes back in through a pipe, never as an argv value: on Windows,
+// Git Bash hands argv to curl.exe re-encoded to the ANSI codepage (cp950 etc.),
+// so UTF-8 CJK text arrives as legacy bytes — some with a 0x5C (`\`) trail byte
+// JSON reads as an escape — and body-parser drops the event. `printf '%s'`
+// (not `echo`) passes the bytes through untouched; `--data-binary` keeps them
+// verbatim where `-d @-` would strip newlines.
+//
+// The sync `hookCommand` keeps `-d @-`: its body already rides stdin, and the
+// newlines `-d` strips can only sit between JSON tokens (inside a string they
+// are escaped as `\n`), so stripping them cannot change the parsed payload.
 function hookCommandAsync(hookType) {
-	return `input=$(cat); (curl -sfS -X POST -H "Content-Type: application/json" -d "$input" http://127.0.0.1:48901/hook/${hookType} 2>/dev/null &) ; true`;
+	return `input=$(cat); (printf '%s' "$input" | curl -sfS -X POST -H "Content-Type: application/json" --data-binary @- http://127.0.0.1:48901/hook/${hookType} 2>/dev/null &) ; true`;
 }
 
 function hookEntry(
