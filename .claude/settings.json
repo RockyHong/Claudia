@@ -95,6 +95,12 @@
         "source": "github",
         "repo": "RockyHong/super-bootstrap"
       }
+    },
+    "axioms-protocol": {
+      "source": {
+        "source": "github",
+        "repo": "RockyHong/axioms-protocol"
+      }
     }
   }
 }

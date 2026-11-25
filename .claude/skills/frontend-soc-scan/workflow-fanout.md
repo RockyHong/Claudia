@@ -39,12 +39,12 @@ invoking context; the Workflow tool description carries the API there.
 ## The escalation ladder
 
 - **Rung 1 — inline solo.** One container greps, triages, writes the report. The
-  default. A surface a single context holds without recall decay stops here.
+  default. A surface a single context holds without stray context piling up stops here.
 - **Rung 2 — fan-out reads + one judge.** Parallel readers each extract one
   cluster's working set; one judge consumes all extractions and writes the
   report. The § Fan-out contract below binds this rung. Climb here when parallel
-  containers buy attention-relief — each cluster read clean, no single-container
-  recall decay across a wide set. Fan-out width is sized against the run's budget,
+  containers buy attention-relief — each cluster read clean, no single container
+  carrying stray context and token cost across a wide set. Fan-out width is sized against the run's budget,
   not the fuel on hand (see `.claude/guidelines/work-discipline/model-tiering.md`
   § Width axis).
 

@@ -87,13 +87,13 @@ if [ -z "$SCRIPT" ]; then
             read -r AGENT_CALLS MODEL_MARKS <<< "$(_tier_counts "$(cat "$PERSONAL_WF")")"
             [ "$AGENT_CALLS" -le "$MODEL_MARKS" ] 2>/dev/null && exit 0
             WF_NATIVE="$(_native_path "$PERSONAL_WF")"
-            REASON="Model-tiering guard: workflow '${NAME}' resolves to the planted copy at ${WF_NATIVE} — ${AGENT_CALLS} agent() call(s), ${MODEL_MARKS} model designation(s). That path is outside the working directory, so it can't be re-sent as scriptPath: tier it in place instead — every agent() carries model: (haiku|sonnet|opus), or a deliberate inherit // model: inherit — <why> (annotation satisfies this guard) — then re-launch by name. Choose tiers per .claude/guidelines/work-discipline/model-tiering.md (read it: tier shapes + centrality amplifier + width axis)."
+            REASON="Model-tiering guard: workflow '${NAME}' resolves to the planted copy at ${WF_NATIVE} — ${AGENT_CALLS} agent() call(s), ${MODEL_MARKS} model designation(s). That path is outside the working directory, so it can't be re-sent as scriptPath: tier it in place instead — every agent() carries model: (haiku|sonnet), or rides the top tier as a deliberate inherit // model: inherit — <why> (annotation satisfies this guard) — then re-launch by name. Choose tiers per .claude/guidelines/work-discipline/model-tiering.md (read it: tier shapes + centrality amplifier + width axis)."
             jq -n --arg r "$REASON" \
                 '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
             exit 0
         fi
 
-        NUDGE="Model-tiering guard: named workflow '${NAME}' resolves its script at launch — untiered agent() calls inherit the main-loop model across the fan-out. On launch return: (1) TaskStop FIRST — fan-out burns at top tier while you read; (2) read the persisted script (path in tool result), tier the phases still ahead; (3) resume with resumeFromRunId; (4) save tiered script to .claude/workflows/${NAME}.js so future launches go via scriptPath and audit pre-flight. Ref: .claude/guidelines/work-discipline/model-tiering.md"
+        NUDGE="Model-tiering guard: named workflow '${NAME}' resolves its script at launch — untiered agent() calls inherit the main-loop model across the fan-out. On launch return: (1) TaskStop FIRST — fan-out burns at top tier while you read; (2) read the persisted script (path in tool result), tier every untiered agent() call in the phases still ahead; (3) resume with resumeFromRunId; (4) save tiered script to .claude/workflows/${NAME}.js so future launches go via scriptPath and audit pre-flight. Ref: .claude/guidelines/work-discipline/model-tiering.md"
         jq -n --arg c "$NUDGE" \
             '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer", additionalContext: $c}}'
     fi
@@ -104,7 +104,7 @@ read -r AGENT_CALLS MODEL_MARKS <<< "$(_tier_counts "$SCRIPT")"
 
 [ "$AGENT_CALLS" -le "$MODEL_MARKS" ] 2>/dev/null && exit 0
 
-REASON="Model-tiering guard: ${AGENT_CALLS} agent() call(s), ${MODEL_MARKS} model designation(s). Tier every agent() with model: (haiku|sonnet|opus), or annotate a deliberate inherit // model: inherit — <why> (annotation satisfies this guard). Choose tiers per .claude/guidelines/work-discipline/model-tiering.md (read it: tier shapes + centrality amplifier + width axis). Re-send with every agent() tiered."
+REASON="Model-tiering guard: ${AGENT_CALLS} agent() call(s), ${MODEL_MARKS} model designation(s). Tier every agent() with model: (haiku|sonnet), or ride the top tier as a deliberate inherit // model: inherit — <why> (annotation satisfies this guard). Choose tiers per .claude/guidelines/work-discipline/model-tiering.md (read it: tier shapes + centrality amplifier + width axis). Re-send with every agent() tiered."
 
 jq -n --arg r "$REASON" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'

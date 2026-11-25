@@ -1,7 +1,7 @@
 # Model Tiering
 
 In a multi-agent fan-out, an `agent()` call without a `model` override inherits the
-main-loop model — typically the most expensive tier. The cost of leaving a call
+main-loop model — the session's top tier under the cap rule. The cost of leaving a call
 unspecified scales with fan-out width: one mis-tiered agent is a rounding error;
 the same omission across a 100-agent sweep multiplies it by the fleet and can kill
 the run on usage limits mid-flight.
@@ -13,21 +13,32 @@ to the attention its step actually needs.
 
 Before any dispatch — a multi-agent workflow's `agent()` calls or a single
 subagent — assign each call a tier by work shape. The audit always fires.
-Inheritance stays legitimate for steps that genuinely need main-loop-grade
-reasoning — name the reason per inherited call.
+Inheritance is the top tier — name the reason per inherited call.
 
 | Tier | Work shape | Examples |
 |---|---|---|
 | Small (`haiku`) | Mechanical retrieval — search, fetch, format conversion, rule-driven structured output | search-result ranking, fetch, file scanning |
 | Mid (`sonnet`) | Bounded judgment — adversarial verification, scoring, synthesis, organization | refute-vote panels, report synthesis, single-dimension review |
-| Top (`opus`) | Steps needing main-loop-grade reasoning | open-ended design decisions, cross-domain trade-off calls |
+| Top (`inherit`) | Steps needing main-loop-grade reasoning | open-ended design decisions, cross-domain trade-off calls, aesthetic judgment |
 
-Small retrieves, mid judges, top thinks. Inherit is the dispatcher's model, not a
-tier — designate when the tier must hold regardless of what the main loop runs.
+Small retrieves, mid judges, top thinks. Top is the model the session owner runs
+the gateway on and simultaneously the cap — no dispatch runs above it, the session
+model being the owner's own cost decision. Every tier below it is pinned
+explicitly: omission inherits, which lands at top.
 
 Extraction and claim-forming are judgment, not retrieval. Retrieval-tier output
 that feeds a downstream decision must be kept to raw retrieval, or gated by a
 verify pass at mid tier.
+
+## Effort axis
+
+Tier sets the ceiling; effort sets the spend within it. Where the dispatch
+surface exposes effort, sweep it before tiering a step down — the most capable
+model at lower effort often matches a lower tier's output, and one model keeps
+one cache namespace (prompt caches are model-scoped). Tiering down pays for
+bulk: many independent pieces, or intermediates the deciding model doesn't need
+to see. One dependent chain that fits a single context gains nothing from a
+lower-tier split.
 
 ## Centrality amplifier
 
@@ -52,9 +63,9 @@ The table governs unambiguous-shape steps — they keep their shape tier. When a
 step sits *genuinely on a tier boundary* (the work shape is ambiguous), resolve
 by fuel available:
 
-- **Abundant fuel** — resolve toward the outcome: tier up and add a verify pass.
-  Rework from an under-tiered judgment dwarfs the tier saving; see Centrality
-  amplifier above.
+- **Abundant fuel** — resolve toward the outcome: tier up — to the cap, never
+  past it — and add a verify pass. Rework from an under-tiered judgment dwarfs
+  the tier saving; see Centrality amplifier above.
 - **Scarce fuel** — resolve toward conservation: hold the lower tier and flag the
   ambiguity for a human review step.
 
@@ -107,17 +118,23 @@ rebinds `args` fresh, so the retiered live agents see it.
 Where the tier lives depends on the dispatch surface:
 
 - **Typed agent with frontmatter `model:`** — the agent file owns the tier.
-  Callers and skills omit the model; do not restate it at the call site.
+  Callers and skills omit the model; do not restate it at the call site. Top tier
+  pins `model: inherit`, an official frontmatter value resolving to the main
+  conversation's model; mid and small pin their alias.
 - **Static workflow script** — tiers baked inline by the author, who knows the
   fan-out shape at authoring time. This is what keeps name-launch safe once
   a tiered local copy exists (see Named-launch corollary). The inline pin is
   load-bearing, not a redundant call-site lock: workflow `agent()` inherits the
-  main-loop model on omit — it does *not* read the agent file's `model:`
-  frontmatter — and the workflow guard is a textual scan, so a typed agent run
-  inside a workflow must still carry its tier inline.
+  main-loop model on omit — top tier, and it does *not* read the agent file's
+  `model:` frontmatter — and the workflow guard is a textual scan, so a typed
+  agent run inside a workflow must still carry its tier inline. Mark a deliberate
+  omit with `// model: inherit — <why>`.
 - **Ad-hoc or built-in dispatch** — no frontmatter home; the tier is decided at
   the dispatch moment. The guard hook forces designation; this doc guides the
-  choice.
+  choice. The dispatch `model` enum carries no `inherit` (claude-shape
+  `model-roster.md` § Dispatch tiers), so a top-tier call passes the session's own
+  model alias — a lower alias on a direction-setting step is the mis-tier the
+  guard catches, a higher one breaches the cap.
 
 ## Boundary
 
@@ -126,5 +143,5 @@ Applies to: any subagent dispatch surface with per-call model selection
 every dispatch — silent inheritance routes mechanical work to the dispatcher's
 model, paying both tokens and latency. Single-agent dispatch carries no fleet
 multiplier, but the tier decision is the same: designate, and name the reason when
-the call inherits or runs at top. Consumer skills that need the tier shapes cite
+the call rides the top tier. Consumer skills that need the tier shapes cite
 this file by path — the table lives here only.
