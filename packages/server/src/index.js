@@ -16,6 +16,7 @@ import { resolveTerminalWindow } from "./pid-ancestry.js";
 import { getPreferences } from "./preferences.js";
 import { trackProject } from "./project-storage.js";
 import { registerApiRoutes } from "./routes-api.js";
+import { createServerLog, startLoopStallMonitor } from "./server-log.js";
 import { createSessionTracker } from "./session-tracker.js";
 import { createSFX } from "./sfx.js";
 import { countPendingAgentInvocations } from "./transcript-scan.js";
@@ -349,6 +350,7 @@ function completeHookEvent(res, type, event, windowSignal) {
 			},
 		};
 		queue.push(entry);
+		res.locals.held = true;
 
 		// If this is now the head, push it to the tracker so the dashboard updates.
 		// If the queue already had items, the head is unchanged — current view stays.
@@ -378,6 +380,37 @@ function completeHookEvent(res, type, event, windowSignal) {
 	res.json({ ok: true });
 }
 
+// Evidence log for stalls — null until startServer hands the hook-port server
+// its real log (tests inject one). A hook answered slower than slowHookMs gets
+// a metadata-only line; one deliberately held for a dashboard decision is slow
+// by design and is skipped.
+let serverLog = null;
+let slowHookMs = 1000;
+
+export function setServerLog(log, { slowHookMs: ms = 1000 } = {}) {
+	serverLog = log;
+	slowHookMs = ms;
+}
+
+function watchHookTiming(res, type, sessionId) {
+	const startedAt = Date.now();
+	let finished = false;
+	res.on("finish", () => {
+		finished = true;
+	});
+	res.on("close", () => {
+		const duration = Date.now() - startedAt;
+		if (!serverLog || res.locals.held || duration <= slowHookMs) return;
+		serverLog.write("slow-hook", {
+			type,
+			session: sessionId,
+			duration_ms: duration,
+			status: res.statusCode,
+			client_closed: !finished,
+		});
+	});
+}
+
 // Receive raw Claude Code stdin JSON — server-side transform, no node cold start
 app.post("/hook/:type", (req, res) => {
 	const { type } = req.params;
@@ -389,6 +422,7 @@ app.post("/hook/:type", (req, res) => {
 	if (!event) {
 		return res.status(400).json({ error: "Invalid payload" });
 	}
+	watchHookTiming(res, type, event.session);
 
 	// Stop and SubagentStop are the points where idle gating decisions happen.
 	// Derive pending Agent invocations from the transcript — authoritative,
@@ -597,8 +631,9 @@ export async function pruneDeadLinkedSessions() {
 export async function startServer(port = PORT, options = {}) {
 	const { managed = false } = options;
 	// Hooks target the fixed hook port, so only a server on it owns the marker.
-	const liveness =
-		String(port) === String(HOOK_PORT) ? createLivenessMarker() : null;
+	const ownsHookPort = String(port) === String(HOOK_PORT);
+	const liveness = ownsHookPort ? createLivenessMarker() : null;
+	const realLog = ownsHookPort ? createServerLog() : null;
 
 	if (managed) {
 		const { setManaged } = await import("./spawner.js");
@@ -629,14 +664,38 @@ export async function startServer(port = PORT, options = {}) {
 	const shutdownToken = randomUUID();
 	await fs.writeFile(SHUTDOWN_TOKEN_PATH, shutdownToken, { mode: 0o600 });
 
+	let packageVersion;
+	try {
+		const pkg = await fs.readFile(
+			new URL("../package.json", import.meta.url),
+			"utf8",
+		);
+		packageVersion = JSON.parse(pkg).version;
+	} catch {
+		// Bundled binary: no package.json beside the code — version stays unset.
+	}
+	let stopStallMonitor = null;
+
 	return new Promise((resolve) => {
 		const server = app.listen(port, "127.0.0.1", () => {
 			liveness?.start();
+			if (realLog) {
+				setServerLog(realLog);
+				stopStallMonitor = startLoopStallMonitor(realLog);
+				realLog.write("start", {
+					pid: process.pid,
+					port,
+					node: process.version,
+					version: packageVersion,
+				});
+			}
 			console.log(`Claudia listening on http://localhost:${port}`);
 			resolve(server);
 		});
 
-		const shutdown = () => {
+		const shutdown = (reason) => {
+			realLog?.write("shutdown", { pid: process.pid, reason });
+			stopStallMonitor?.();
 			clearInterval(windowCheckInterval);
 			stopStatusPolling();
 			tracker.stop();
@@ -656,8 +715,8 @@ export async function startServer(port = PORT, options = {}) {
 			setTimeout(() => process.exit(0), 100);
 		});
 
-		process.on("SIGINT", shutdown);
-		process.on("SIGTERM", shutdown);
+		process.on("SIGINT", () => shutdown("SIGINT"));
+		process.on("SIGTERM", () => shutdown("SIGTERM"));
 	});
 }
 

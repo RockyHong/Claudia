@@ -1007,3 +1007,78 @@ describe("GET /events (SSE)", () => {
 		});
 	});
 });
+
+describe("slow-hook evidence log", () => {
+	let logDir;
+	let readLog;
+
+	beforeEach(async () => {
+		const fsMod = await import("node:fs");
+		const osMod = await import("node:os");
+		const pathMod = await import("node:path");
+		const { createServerLog } = await import("./server-log.js");
+		const { setServerLog } = await import("./index.js");
+		logDir = fsMod.mkdtempSync(
+			pathMod.join(osMod.tmpdir(), "claudia-hooklog-"),
+		);
+		setServerLog(createServerLog({ dir: logDir }), { slowHookMs: 60 });
+		readLog = () => {
+			try {
+				return fsMod.readFileSync(pathMod.join(logDir, "server.log"), "utf8");
+			} catch {
+				return "";
+			}
+		};
+	});
+
+	afterEach(async () => {
+		const { setServerLog } = await import("./index.js");
+		setServerLog(null);
+		const fsMod = await import("node:fs");
+		fsMod.rmSync(logDir, { recursive: true, force: true });
+	});
+
+	it("logs metadata for a hook answered after the threshold", async () => {
+		resolveTerminalWindow.mockImplementationOnce(
+			() => new Promise((r) => setTimeout(() => r(null), 120)),
+		);
+		await request(
+			"POST",
+			"/hook/SessionStart",
+			{ session_id: "slow-1", cwd: "/secret/proj", prompt: "SECRET-PROMPT" },
+			{ "X-Hook-Pid": "1234" },
+		);
+		const out = readLog();
+		expect(out).toMatch(
+			/slow-hook type=SessionStart session=slow-1 duration_ms=\d+ status=200 client_closed=false/,
+		);
+		expect(out).not.toContain("SECRET-PROMPT");
+		expect(out).not.toContain("/secret/proj");
+	});
+
+	it("logs nothing for a fast hook", async () => {
+		await request("POST", "/hook/SessionStart", {
+			session_id: "fast-1",
+			cwd: "/proj",
+		});
+		expect(readLog()).toBe("");
+	});
+
+	it("does not log a PermissionRequest held for a dashboard decision", async () => {
+		await request("POST", "/hook/SessionStart", {
+			session_id: "slow-held",
+			cwd: "/proj",
+		});
+		const viewer = await connectSse();
+		const held = request("POST", "/hook/PermissionRequest", {
+			session_id: "slow-held",
+			tool_name: "Bash",
+			cwd: "/proj",
+		});
+		await new Promise((r) => setTimeout(r, 150));
+		await request("POST", "/api/permission/slow-held", { decision: "allow" });
+		await held;
+		viewer.destroy();
+		expect(readLog()).toBe("");
+	});
+});

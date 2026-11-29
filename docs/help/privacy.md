@@ -37,6 +37,7 @@ All stored under `~/.claudia/`. Nothing is written outside this directory (excep
 | `avatars/` | Custom avatar video sets (`.webm`, `.mp4`) uploaded through Settings. |
 | `shutdown-token` | Random token for graceful instance replacement when a new `npx @rockyhong/claudia` starts. |
 | `running` | Liveness marker: present while the server listens, deleted on shutdown. Hooks skip the server when it is absent ([how](../specs/hooks.md#liveness-contract)). |
+| `server.log` | Diagnostic log of the server on port 48901: start and shutdown (pid, port, versions), hook requests answered slower than 1 s (hook type, session id, duration, status), and event-loop stalls over 2 s. Metadata only — never prompts, tool input or hook payloads. Capped at 1 MB; the previous 1 MB rotates to `server.log.1`. |
 
 ## System Access
 

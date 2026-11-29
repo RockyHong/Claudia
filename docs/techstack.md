@@ -130,6 +130,7 @@ Component conventions bind path-scoped — `.claude/rules/svelte.md` fires on `p
 | Known projects | `~/.claudia/projects.json` |
 | User preferences | `~/.claudia/config.json` |
 | Liveness marker | `~/.claudia/running` ([contract](specs/hooks.md#liveness-contract)) |
+| Server evidence log | `~/.claudia/server.log` (+ `server.log.1`) — metadata-only start / shutdown / slow-hook / loop-stall lines, 1 MB cap, hook-port server only |
 | Default assets | `packages/server/assets/avatar/`, `packages/server/assets/icon.ico` |
 | Shutdown token | Written at runtime, `mode 0o600` |
 

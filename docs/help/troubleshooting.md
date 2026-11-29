@@ -134,4 +134,6 @@ Same as the sections above — check port 48901 and verify hooks with `claude co
 
 **Firewall or antivirus** — Some security software blocks localhost connections on non-standard ports. Whitelist port 48901.
 
+**Server log** — The server on port 48901 records slow hook answers and event-loop stalls (metadata only, no prompt text) in `~/.claudia/server.log`. Attach its last lines when you report a hang.
+
 **File an issue** — [github.com/RockyHong/Claudia/issues](https://github.com/RockyHong/Claudia/issues)
