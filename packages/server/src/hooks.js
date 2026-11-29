@@ -5,12 +5,33 @@ import os from "node:os";
 import path from "node:path";
 
 const SETTINGS_PATH = path.join(os.homedir(), ".claude", "settings.json");
-const CLAUDIA_MARKER = "127.0.0.1:48901/hook";
+const HOOK_PORT = 48901;
+const CLAUDIA_MARKER = `127.0.0.1:${HOOK_PORT}/hook`;
+const HOOK_URL = `http://${CLAUDIA_MARKER}`;
 
+// Liveness contract. The server keeps `~/.claudia/running` while it listens
+// (liveness.js). Every hook command tests the marker first and exits 0 without
+// spending a curl when it is absent — Claudia not running costs a shell test,
+// not a connect timeout. The marker is a shell path (`$HOME`, which Git Bash
+// maps to Node's `os.homedir()` on Windows).
+const MARKER_FILE = '"$HOME/.claudia/running"';
+const SKIP_IF_DOWN = `[ -f ${MARKER_FILE} ] || exit 0;`;
+
+// curl exits 0 on success and 22 on an HTTP error status — both mean the server
+// answered. Any other exit (refused connect, connect timeout, max-time, empty
+// reply) means no live server behind the marker: delete it so later hooks skip
+// at once. A live server re-writes it on its heartbeat.
+const DROP_MARKER_IF_NO_ANSWER = `case $? in 0|22) ;; *) rm -f ${MARKER_FILE} ;; esac`;
+
+// Hooks never fail Claude Code: every command ends in exit 0.
+//
 // Hook commands pipe raw stdin JSON to the server via curl.
 // The server does the field mapping (session_id → session, etc.) — no node cold start.
-function hookCommand(hookType, extraHeaders = "") {
-	return `curl -sfS -X POST -H "Content-Type: application/json"${extraHeaders} -d @- http://127.0.0.1:48901/hook/${hookType} 2>/dev/null || true`;
+// `maxTime` bounds a server that accepts but never answers; PermissionRequest
+// passes none because the server holds it on purpose while a dashboard watches.
+function hookCommand(hookType, extraHeaders = "", maxTime = null) {
+	const max = maxTime ? ` --max-time ${maxTime}` : "";
+	return `${SKIP_IF_DOWN} curl -sfS -X POST -H "Content-Type: application/json"${extraHeaders} --connect-timeout 0.2${max} -d @- ${HOOK_URL}/${hookType} 2>/dev/null; ${DROP_MARKER_IF_NO_ANSWER}; exit 0`;
 }
 
 // Non-blocking variant: reads stdin eagerly, then POSTs in background.
@@ -27,26 +48,27 @@ function hookCommand(hookType, extraHeaders = "") {
 // newlines `-d` strips can only sit between JSON tokens (inside a string they
 // are escaped as `\n`), so stripping them cannot change the parsed payload.
 function hookCommandAsync(hookType) {
-	return `input=$(cat); (printf '%s' "$input" | curl -sfS -X POST -H "Content-Type: application/json" --data-binary @- http://127.0.0.1:48901/hook/${hookType} 2>/dev/null &) ; true`;
+	return `${SKIP_IF_DOWN} input=$(cat); (printf '%s' "$input" | curl -sfS -X POST -H "Content-Type: application/json" --connect-timeout 0.2 --max-time 5 --data-binary @- ${HOOK_URL}/${hookType} 2>/dev/null; ${DROP_MARKER_IF_NO_ANSWER}) & exit 0`;
 }
 
-function hookEntry(
-	hookType,
-	matcher = ".*",
-	background = false,
-	extraHeaders = "",
-) {
-	return {
-		matcher,
-		hooks: [
-			{
-				type: "command",
-				command: background
-					? hookCommandAsync(hookType)
-					: hookCommand(hookType, extraHeaders),
-			},
-		],
+function hookEntry(hookType, options = {}) {
+	const {
+		matcher = ".*",
+		background = false,
+		extraHeaders = "",
+		maxTime = null,
+		timeout = null,
+	} = options;
+	const hook = {
+		type: "command",
+		command: background
+			? hookCommandAsync(hookType)
+			: hookCommand(hookType, extraHeaders, maxTime),
 	};
+	// Claude Code's own cap on the command — the last defence when a server
+	// holds a PermissionRequest and wedges.
+	if (timeout) hook.timeout = timeout;
+	return { matcher, hooks: [hook] };
 }
 
 // The hook resolves nothing: it hands the server the Windows pid of the shell
@@ -62,15 +84,19 @@ function hookEntry(
 const PID_HEADER = ' -H "X-Hook-Pid: $(cat /proc/$$/winpid 2>/dev/null)"';
 
 const CLAUDIA_HOOKS = {
-	SessionStart: [hookEntry("SessionStart", ".*", false, PID_HEADER)],
-	UserPromptSubmit: [hookEntry("UserPromptSubmit", ".*", false, PID_HEADER)],
-	PreToolUse: [hookEntry("PreToolUse")],
-	PostToolUse: [hookEntry("PostToolUse")],
-	PermissionRequest: [hookEntry("PermissionRequest")],
-	Stop: [hookEntry("Stop", ".*", true)],
-	SessionEnd: [hookEntry("SessionEnd", ".*", true)],
-	SubagentStop: [hookEntry("SubagentStop")],
-	PreCompact: [hookEntry("PreCompact")],
+	SessionStart: [
+		hookEntry("SessionStart", { extraHeaders: PID_HEADER, maxTime: 8 }),
+	],
+	UserPromptSubmit: [
+		hookEntry("UserPromptSubmit", { extraHeaders: PID_HEADER, maxTime: 8 }),
+	],
+	PreToolUse: [hookEntry("PreToolUse", { maxTime: 2 })],
+	PostToolUse: [hookEntry("PostToolUse", { maxTime: 2 })],
+	PermissionRequest: [hookEntry("PermissionRequest", { timeout: 300 })],
+	Stop: [hookEntry("Stop", { background: true })],
+	SessionEnd: [hookEntry("SessionEnd", { background: true })],
+	SubagentStop: [hookEntry("SubagentStop", { maxTime: 2 })],
+	PreCompact: [hookEntry("PreCompact", { maxTime: 2 })],
 };
 
 function commandIsClaudia(cmd) {
@@ -223,4 +249,4 @@ export function getSettingsPath() {
 	return SETTINGS_PATH;
 }
 
-export { CLAUDIA_HOOKS, CLAUDIA_MARKER };
+export { CLAUDIA_HOOKS, CLAUDIA_MARKER, HOOK_PORT };

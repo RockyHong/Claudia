@@ -63,6 +63,9 @@ describe("hasClaudiaHooks", () => {
 	});
 });
 
+const MARKER_GUARD = '[ -f "$HOME/.claudia/running" ] || exit 0;';
+const MARKER_CLEAR = 'rm -f "$HOME/.claudia/running"';
+
 describe("mergeHooks", () => {
 	it("adds hooks to empty settings", () => {
 		const result = mergeHooks({});
@@ -109,9 +112,22 @@ describe("mergeHooks", () => {
 		expect(cmd).not.toContain('-d "$input"');
 		expect(cmd).toContain("printf '%s' \"$input\" | curl");
 		expect(cmd).toContain("--data-binary @-");
-		// Still non-blocking: stdin read eagerly, curl backgrounded, exit 0.
-		expect(cmd.startsWith("input=$(cat);")).toBe(true);
-		expect(cmd).toMatch(/&\) ; true$/);
+		// Still non-blocking: marker test first, then stdin read eagerly, curl
+		// backgrounded, exit 0.
+		expect(cmd.startsWith(MARKER_GUARD)).toBe(true);
+		expect(cmd).toContain("input=$(cat);");
+		expect(cmd).toMatch(/& exit 0$/);
+	});
+
+	it.each([
+		"Stop",
+		"SessionEnd",
+	])("%s background hook carries the marker check, connect-timeout and max-time 5", (event) => {
+		const cmd = mergeHooks({}).hooks[event][0].hooks[0].command;
+		expect(cmd).toContain("--connect-timeout 0.2");
+		// Bounds an orphaned background curl when the server wedges.
+		expect(cmd).toContain("--max-time 5 ");
+		expect(cmd).toContain(MARKER_CLEAR);
 	});
 
 	it("preserves existing user hooks", () => {
@@ -226,6 +242,88 @@ describe("mergeHooks", () => {
 			expect(cmd).toBe(result.hooks[hookType][0].hooks[0].command);
 			expect(cmd).toContain("$(cat /proc/$$/winpid 2>/dev/null)");
 		}
+	});
+});
+
+describe("liveness contract in hook commands", () => {
+	const MAX_TIME = {
+		PreToolUse: "2",
+		PostToolUse: "2",
+		SubagentStop: "2",
+		PreCompact: "2",
+		SessionStart: "8",
+		UserPromptSubmit: "8",
+	};
+
+	it.each(
+		Object.entries(MAX_TIME),
+	)("%s foreground hook: marker check first, connect-timeout 0.2, max-time %s", (event, maxTime) => {
+		const entry = mergeHooks({}).hooks[event][0].hooks[0];
+		const cmd = entry.command;
+		expect(cmd.startsWith(MARKER_GUARD)).toBe(true);
+		expect(cmd).toContain("--connect-timeout 0.2");
+		expect(cmd).toContain(`--max-time ${maxTime} `);
+		expect(cmd).toContain("-d @-");
+		expect(cmd).toContain(MARKER_CLEAR);
+		// A hook never fails Claude Code.
+		expect(cmd).toMatch(/exit 0$/);
+		expect(entry.timeout).toBeUndefined();
+	});
+
+	it("PermissionRequest: connect-timeout, no max-time, 300 s entry timeout", () => {
+		const entry = mergeHooks({}).hooks.PermissionRequest[0].hooks[0];
+		expect(entry.command.startsWith(MARKER_GUARD)).toBe(true);
+		expect(entry.command).toContain("--connect-timeout 0.2");
+		expect(entry.command).not.toContain("--max-time");
+		expect(entry.timeout).toBe(300);
+	});
+
+	it("only PermissionRequest carries an entry timeout", () => {
+		const hooks = mergeHooks({}).hooks;
+		for (const [event, list] of Object.entries(hooks)) {
+			const has = "timeout" in list[0].hooks[0];
+			expect(has).toBe(event === "PermissionRequest");
+		}
+	});
+
+	it("keeps the X-Hook-Pid header on SessionStart and UserPromptSubmit", () => {
+		for (const event of ["SessionStart", "UserPromptSubmit"]) {
+			const cmd = mergeHooks({}).hooks[event][0].hooks[0].command;
+			expect(cmd).toContain("X-Hook-Pid");
+		}
+	});
+
+	it("never passes the body through argv", () => {
+		for (const list of Object.values(mergeHooks({}).hooks)) {
+			const cmd = list[0].hooks[0].command;
+			expect(cmd).not.toContain('-d "$input"');
+			expect(cmd).toMatch(/(-d|--data-binary) @-/);
+		}
+	});
+
+	it("detects the previous hook text as stale and removes it", () => {
+		const oldCmd = (event) =>
+			`curl -sfS -X POST -H "Content-Type: application/json" -d @- http://127.0.0.1:48901/hook/${event} 2>/dev/null || true`;
+		const settings = mergeHooks({});
+		settings.hooks.PreToolUse = [claudiaEntry(oldCmd("PreToolUse"))];
+		settings.hooks.PermissionRequest = [
+			claudiaEntry(oldCmd("PermissionRequest")),
+		];
+		expect(claudiaHooksAreStale(settings)).toBe(true);
+		const removed = removeHooks(settings);
+		expect(removed.hooks).toBeUndefined();
+		expect(claudiaHooksAreStale(resyncHooks(settings))).toBe(false);
+	});
+
+	it("removes new-format entries including the timeout key", () => {
+		const removed = removeHooks(mergeHooks({}));
+		expect(removed.hooks).toBeUndefined();
+	});
+
+	it("a PermissionRequest entry missing its timeout reads as stale", () => {
+		const settings = JSON.parse(JSON.stringify(mergeHooks({})));
+		delete settings.hooks.PermissionRequest[0].hooks[0].timeout;
+		expect(claudiaHooksAreStale(settings)).toBe(true);
 	});
 });
 

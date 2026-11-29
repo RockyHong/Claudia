@@ -674,7 +674,89 @@ describe("GET /api/sessions", () => {
 	});
 });
 
+// An open dashboard stream — PermissionRequest is held only while one exists.
+function connectSse() {
+	return new Promise((resolve, reject) => {
+		const url = new URL("/events", baseUrl);
+		const req = http.request(
+			{
+				method: "GET",
+				hostname: url.hostname,
+				port: url.port,
+				path: url.pathname,
+			},
+			(res) => {
+				res.once("data", () => resolve(req));
+				res.on("error", () => {});
+			},
+		);
+		req.on("error", (err) => {
+			if (err.code !== "ECONNRESET") reject(err);
+		});
+		req.end();
+	});
+}
+
+describe("POST /hook/PermissionRequest (no dashboard viewer)", () => {
+	it("answers at once with no decision when no SSE client is connected", async () => {
+		await request("POST", "/hook/SessionStart", {
+			session_id: "perm-noview",
+			cwd: "/proj",
+		});
+		const res = await request("POST", "/hook/PermissionRequest", {
+			session_id: "perm-noview",
+			tool_name: "Bash",
+			cwd: "/proj",
+		});
+		expect(res.status).toBe(200);
+		expect(res.body).toEqual({ ok: true });
+		const sess = tracker.getSession("perm-noview");
+		expect(sess.permissionRequest).toBeNull();
+	});
+
+	it("releases every held request with no decision when the last SSE client disconnects", async () => {
+		await request("POST", "/hook/SessionStart", {
+			session_id: "perm-release",
+			cwd: "/proj",
+		});
+		const sseA = await connectSse();
+		const sseB = await connectSse();
+		const p1 = request("POST", "/hook/PermissionRequest", {
+			session_id: "perm-release",
+			tool_name: "Bash",
+			cwd: "/proj",
+		});
+		await new Promise((r) => setTimeout(r, 30));
+		const p2 = request("POST", "/hook/PermissionRequest", {
+			session_id: "perm-release",
+			tool_name: "Bash",
+			cwd: "/proj",
+		});
+		await new Promise((r) => setTimeout(r, 30));
+
+		let settled = false;
+		p1.then(() => {
+			settled = true;
+		});
+		sseA.destroy();
+		await new Promise((r) => setTimeout(r, 80));
+		expect(settled).toBe(false); // one viewer still connected
+
+		sseB.destroy();
+		const [r1, r2] = await Promise.all([p1, p2]);
+		expect(r1.body).toEqual({ ok: true });
+		expect(r2.body).toEqual({ ok: true });
+		expect(tracker.getSession("perm-release").permissionRequest).toBeNull();
+	});
+});
+
 describe("POST /hook/PermissionRequest (queue)", () => {
+	let viewer;
+	beforeAll(async () => {
+		viewer = await connectSse();
+	});
+	afterAll(() => viewer?.destroy());
+
 	it("holds a single response and returns decision JSON when resolved", async () => {
 		await request("POST", "/hook/SessionStart", {
 			session_id: "perm-sess-1",

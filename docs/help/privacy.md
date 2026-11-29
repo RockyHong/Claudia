@@ -36,6 +36,7 @@ All stored under `~/.claudia/`. Nothing is written outside this directory (excep
 | `projects.json` | Recently used project folders (path, folder name, last-seen time) offered as quick picks when launching a session. Worktree folders and dispatched sub-sessions are not recorded. |
 | `avatars/` | Custom avatar video sets (`.webm`, `.mp4`) uploaded through Settings. |
 | `shutdown-token` | Random token for graceful instance replacement when a new `npx @rockyhong/claudia` starts. |
+| `running` | Liveness marker: present while the server listens, deleted on shutdown. Hooks skip the server when it is absent ([how](../specs/hooks.md#liveness-contract)). |
 
 ## System Access
 

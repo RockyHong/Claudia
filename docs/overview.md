@@ -91,6 +91,7 @@ After `npm i -g @rockyhong/claudia` (or via `npx @rockyhong/claudia ...`):
 | `hook-transform.js` | Raw stdin JSON → internal event format |
 | `transcript-scan.js` | Count pending Agent invocations from a session's transcript JSONL — drives subagent gating |
 | `hooks.js` | Read/write `~/.claude/settings.json` hook config |
+| `liveness.js` | Keep `~/.claudia/running` while the server listens — hooks skip the server when it is absent |
 | `personality.js` | Status message templates per state transition |
 | `focus.js` | Terminal focus, flash, dead-window checks — platform shell commands |
 | `pid-ancestry.js` | Resolve a session's own terminal window + `claude` process from a hook-supplied pid (Windows) |

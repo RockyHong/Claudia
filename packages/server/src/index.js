@@ -9,6 +9,8 @@ import { startStatusPolling, stopStatusPolling } from "./claude-status.js";
 import { findDeadWindows, focusTerminal, isWindowsHost } from "./focus.js";
 import { getGitStatus } from "./git-status.js";
 import { transformHookPayload, VALID_HOOK_TYPES } from "./hook-transform.js";
+import { HOOK_PORT } from "./hooks.js";
+import { createLivenessMarker } from "./liveness.js";
 import { getStatusMessage } from "./personality.js";
 import { resolveTerminalWindow } from "./pid-ancestry.js";
 import { getPreferences } from "./preferences.js";
@@ -80,16 +82,35 @@ function nextPermissionId() {
 
 const sfx = createSFX();
 
+// Plain {ok: true} — the "no decision" answer: Claude Code falls back to its own
+// terminal prompt.
+function releaseAllHeldPermissions() {
+	for (const [sessionId, queue] of Array.from(heldPermissionResponses)) {
+		heldPermissionResponses.delete(sessionId);
+		for (const entry of queue) {
+			entry.res.json({ ok: true });
+		}
+		tracker.setPermissionRequest(sessionId, null);
+	}
+}
+
+// PermissionRequest is held only while a dashboard can show it; when the last
+// viewer goes, nobody is left to decide.
+function removeSseClient(res) {
+	sseClients.delete(res);
+	if (sseClients.size === 0) releaseAllHeldPermissions();
+}
+
 function broadcast(update) {
 	const data = JSON.stringify(update);
 	for (const res of Array.from(sseClients)) {
 		if (res.writableEnded || res.destroyed) {
-			sseClients.delete(res);
+			removeSseClient(res);
 			continue;
 		}
 		res.write(`data: ${data}\n\n`, (err) => {
 			if (err) {
-				sseClients.delete(res);
+				removeSseClient(res);
 				res.end();
 			}
 		});
@@ -100,12 +121,12 @@ function broadcastSfx(sound) {
 	const data = JSON.stringify({ sfx: [sound] });
 	for (const res of Array.from(sseClients)) {
 		if (res.writableEnded || res.destroyed) {
-			sseClients.delete(res);
+			removeSseClient(res);
 			continue;
 		}
 		res.write(`data: ${data}\n\n`, (err) => {
 			if (err) {
-				sseClients.delete(res);
+				removeSseClient(res);
 				res.end();
 			}
 		});
@@ -311,6 +332,12 @@ function completeHookEvent(res, type, event, windowSignal) {
 	// Hold PermissionRequest responses in a FIFO queue per session.
 	// The dashboard displays the head; the user decides one at a time.
 	if (type === "PermissionRequest") {
+		// No dashboard connected → nobody can decide; answer at once with no
+		// decision so Claude Code shows its own prompt.
+		if (sseClients.size === 0) {
+			tracker.setPermissionRequest(event.session, null);
+			return res.json({ ok: true });
+		}
 		const queue = getPermissionQueue(event.session);
 		const id = nextPermissionId();
 		const entry = {
@@ -482,7 +509,7 @@ app.get("/events", (req, res) => {
 	res.write(`data: ${initial}\n\n`);
 
 	sseClients.add(res);
-	req.on("close", () => sseClients.delete(res));
+	req.on("close", () => removeSseClient(res));
 });
 
 // REST endpoint for initial state load
@@ -569,6 +596,9 @@ export async function pruneDeadLinkedSessions() {
 
 export async function startServer(port = PORT, options = {}) {
 	const { managed = false } = options;
+	// Hooks target the fixed hook port, so only a server on it owns the marker.
+	const liveness =
+		String(port) === String(HOOK_PORT) ? createLivenessMarker() : null;
 
 	if (managed) {
 		const { setManaged } = await import("./spawner.js");
@@ -601,6 +631,7 @@ export async function startServer(port = PORT, options = {}) {
 
 	return new Promise((resolve) => {
 		const server = app.listen(port, "127.0.0.1", () => {
+			liveness?.start();
 			console.log(`Claudia listening on http://localhost:${port}`);
 			resolve(server);
 		});

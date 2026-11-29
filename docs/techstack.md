@@ -129,6 +129,7 @@ Component conventions bind path-scoped — `.claude/rules/svelte.md` fires on `p
 | Avatar sets | `~/.claudia/avatars/{set-name}/` |
 | Known projects | `~/.claudia/projects.json` |
 | User preferences | `~/.claudia/config.json` |
+| Liveness marker | `~/.claudia/running` ([contract](specs/hooks.md#liveness-contract)) |
 | Default assets | `packages/server/assets/avatar/`, `packages/server/assets/icon.ico` |
 | Shutdown token | Written at runtime, `mode 0o600` |
 

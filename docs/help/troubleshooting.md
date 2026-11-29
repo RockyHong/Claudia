@@ -40,7 +40,9 @@ Hooks may need reinstalling. The dashboard prompts you automatically, but you ca
 claude config list hooks
 ```
 
-Look for entries pointing to `localhost:48901/hook/`. If missing, stop and restart `npx @rockyhong/claudia` — it re-registers hooks on startup.
+Look for entries pointing to `127.0.0.1:48901/hook/`. If missing, stop and restart `npx @rockyhong/claudia` — it re-registers hooks on startup.
+
+After the server crashes or stops answering, hooks stop reporting until the server is back and restores `~/.claudia/running` — within about 10 s of it answering again ([how](../specs/hooks.md#liveness-contract)). With no dashboard open, a permission request shows in the terminal, not on the card.
 
 Sessions dispatched from inside another Claude Code session — headless runs, SDK sessions, subagent work — get no card on purpose ([why](../specs/sessions.md#lifecycle)). Claudia's board is the set of terminals you can jump to, and those sessions have no terminal of their own; their work shows up as the launching session staying busy.
 
@@ -96,7 +98,7 @@ Same as npx — verify hooks are installed:
 claude config list hooks
 ```
 
-Look for entries pointing to `localhost:48901/hook/`.
+Look for entries pointing to `127.0.0.1:48901/hook/`.
 
 ---
 
